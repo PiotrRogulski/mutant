@@ -152,11 +152,10 @@ class Project {
   }
 
   /// Runs [sdkCmd] with [args] in the package root.
-  Future<ProcessResult> sdk(List<String> args, {String? workingDirectory}) =>
-      Process.run(sdkCmd.first, [
-        ...sdkCmd.skip(1),
-        ...args,
-      ], workingDirectory: workingDirectory ?? root);
+  Future<ProcessResult> sdk(List<String> args) => Process.run(sdkCmd.first, [
+    ...sdkCmd.skip(1),
+    ...args,
+  ], workingDirectory: root);
 
   Future<void> _readFlutterVersion() async {
     final r = await sdk(['--version', '--machine']);
@@ -181,7 +180,8 @@ class Project {
   Future<void> _readDartVersion() async {
     final dir = Directory.systemTemp.createTempSync('mutant_sdk');
     try {
-      File(p.join(dir.path, 'sdk.dart')).writeAsStringSync(r'''
+      final script = File(p.join(dir.path, 'sdk.dart'))
+        ..writeAsStringSync(r'''
 import 'dart:io';
 
 void main() {
@@ -189,7 +189,8 @@ void main() {
   print(Platform.version.split(' ').first);
 }
 ''');
-      final r = await sdk(['sdk.dart'], workingDirectory: dir.path);
+      // Runs in the package root: fvm picks the version from its config there.
+      final r = await sdk([script.path]);
       final lines = r.stdout.toString().trim().split('\n');
       if (r.exitCode != 0 || lines.length < 2) {
         throw StateError('Could not run `${sdkCmd.join(' ')}`: ${r.stderr}');
