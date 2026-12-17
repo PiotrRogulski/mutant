@@ -696,15 +696,23 @@ Future<void> main() async {
       '  ${runnable.length} mutants to run, test timeout '
       '${testTimeoutUsed!.inSeconds}s, hang watchdog ${hangUsed!.inSeconds}s',
     );
-    // Round 1: closest test file. Round 2: all remaining test files.
+    // Round 1: closest test file. Round 2: all remaining test files, the
+    // second file of every survivor first, then the third, and so on, so that
+    // a mutant one file kills or hangs on runs no further files after that
+    // file's chunk.
     final round1 = [for (final m in runnable) (m, m.testFiles.first)];
     await _runPairs(round1, 'round 1');
-    final survivors = runnable.where((m) => m.status == MutantStatus.pending);
+    final survivors = runnable
+        .where((m) => m.status == MutantStatus.pending)
+        .toList();
     final round2 = [
-      for (final m in survivors)
-        for (final t in m.testFiles.skip(1)) (m, t),
+      for (var i = 1; survivors.any((m) => i < m.testFiles.length); i++)
+        for (final m in survivors)
+          if (i < m.testFiles.length) (m, m.testFiles[i]),
     ];
-    if (round2.isNotEmpty) await _runPairs(round2, 'round 2');
+    if (round2.isNotEmpty) {
+      await _runPairs(round2, 'round 2', skipDecided: true);
+    }
     await _confirmTimeouts(runnable);
     for (final m in runnable.where((m) => m.status == MutantStatus.pending)) {
       m.status = MutantStatus.survived;
@@ -776,6 +784,7 @@ Future<void> main() async {
     String label, {
     int? concurrency,
     bool failFast = false,
+    bool skipDecided = false,
   }) async {
     if (pairs.isEmpty) return;
     rounds++;
@@ -795,6 +804,9 @@ Future<void> main() async {
       concurrencyOverride: concurrency,
       failFast: failFast,
       label: label,
+      skip: skipDecided
+          ? (path) => byPath[path]!.$1.status != MutantStatus.pending
+          : null,
       onResults: (res) {
         res.forEach((path, s) {
           final (m, testRel) = byPath[path]!;

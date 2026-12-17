@@ -73,6 +73,7 @@ class TestRunner {
     int chunkSize = 200,
     String label = '',
     void Function(Map<String, SuiteResult> results)? onResults,
+    bool Function(String file)? skip,
   }) async {
     // `flutter test` runs per package: tests of an extra test package (e.g.
     // example/) run from that package's root.
@@ -81,13 +82,14 @@ class TestRunner {
       byRoot.putIfAbsent(project.packageRootFor(f), () => []).add(f);
     }
     final results = <String, SuiteResult>{};
+    var skipped = 0;
     for (final entry in byRoot.entries) {
       results.addAll(
         await _runIn(
           entry.key,
           entry.value,
           total: files.length,
-          done: () => results.length,
+          done: () => results.length + skipped,
           hangTimeout: hangTimeout,
           coveragePath: coveragePath,
           testTimeout: testTimeout,
@@ -97,6 +99,8 @@ class TestRunner {
           chunkSize: chunkSize,
           label: label,
           onResults: onResults,
+          skip: skip,
+          onSkipped: (n) => skipped += n,
         ),
       );
     }
@@ -117,11 +121,20 @@ class TestRunner {
     required int chunkSize,
     required String label,
     required void Function(Map<String, SuiteResult> results)? onResults,
+    required bool Function(String file)? skip,
+    required void Function(int count) onSkipped,
   }) async {
     final results = <String, SuiteResult>{};
     var remaining = [...files];
     var attempts = 0;
-    while (remaining.isNotEmpty) {
+    while (true) {
+      // A file whose answer an earlier chunk already settled is not run.
+      if (skip != null) {
+        final before = remaining.length;
+        remaining = remaining.where((f) => !skip(f)).toList();
+        onSkipped(before - remaining.length);
+      }
+      if (remaining.isEmpty) break;
       final chunk = remaining.take(chunkSize).toList();
       final r = await _invoke(
         cwd,
